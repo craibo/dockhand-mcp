@@ -145,3 +145,26 @@ describe('output size limit', () => {
     expect(text.length).toBeLessThan(101_000);
   });
 });
+
+describe('output size limit on lists', () => {
+  const entries = Array.from({ length: 500 }, (_, i) => ({ id: i, blob: 'x'.repeat(1_000) }));
+  const parse = (data: unknown) => {
+    const { text } = toTextResult(data).content[0] as { text: string };
+    expect(text.length).toBeLessThanOrEqual(100_000);
+    return JSON.parse(text);
+  };
+
+  it('drops whole entries, stays valid JSON and counts what is missing', () => {
+    const result = parse(entries);
+    expect(result.items.length).toBeGreaterThan(50);
+    expect(result.items.length + result.omitted).toBe(500);
+    expect(result.items[0]).toEqual(entries[0]);
+    expect(result.note).toContain('omitted');
+  });
+
+  it('does the same for a list inside an object', () => {
+    const result = parse({ total: 500, events: entries });
+    expect(result.total).toBe(500);
+    expect(result.events.length + result.omitted).toBe(500);
+  });
+});
