@@ -139,15 +139,61 @@ describe('registerStackTools', () => {
     expect(result.content[0].text).toContain('FOO');
   });
 
-  it('set_stack_secret puts variables and encodes stack name', async () => {
-    const client = makeClient({ put: vi.fn().mockResolvedValue({ success: true, count: 1 }) });
-    const server = new McpServer({ name: 'test', version: '0.0.0' });
-    registerStackTools(server, client, false);
+  describe('set_stack_secret', () => {
+    // Dockhand replaces the whole stored set on PUT, so anything not re-sent is deleted.
+    const existing = {
+      variables: [
+        { key: 'API_KEY', value: '***', isSecret: true },
+        { key: 'LOG_LEVEL', value: 'info', isSecret: false }
+      ]
+    };
 
-    const variables = [{ key: 'DB_PASSWORD', value: 'secret123', isSecret: true }];
-    const result = await callTool(server, 'set_stack_secret', { environmentId: 5, stackName: 'my-app', variables });
-    expect(client.put).toHaveBeenCalledWith('/api/stacks/my-app/env', { variables }, { env: 5 });
-    expect(result.content[0].text).toContain('success');
+    function setup(get = vi.fn().mockResolvedValue(existing)) {
+      const client = makeClient({ get, put: vi.fn().mockResolvedValue({ success: true }) });
+      const server = new McpServer({ name: 'test', version: '0.0.0' });
+      registerStackTools(server, client, false);
+      return { client, server };
+    }
+
+    const call = (server: McpServer, args: Record<string, unknown>) =>
+      callTool(server, 'set_stack_secret', { environmentId: 5, stackName: 'my-app', ...args });
+
+    const sent = (client: DockhandClient) =>
+      (vi.mocked(client.put).mock.calls[0][1] as { variables: unknown[] }).variables;
+
+    it('keeps the variables that were not passed', async () => {
+      const { client, server } = setup();
+      await call(server, { variables: [{ key: 'DB_PASSWORD', value: 'new', isSecret: true }] });
+      expect(client.get).toHaveBeenCalledWith('/api/stacks/my-app/env', { env: 5 });
+      expect(client.put).toHaveBeenCalledWith('/api/stacks/my-app/env', expect.anything(), { env: 5 });
+      expect(sent(client)).toEqual([...existing.variables, { key: 'DB_PASSWORD', value: 'new', isSecret: true }]);
+    });
+
+    it('keeps a secret marked as secret when isSecret is omitted', async () => {
+      const { client, server } = setup();
+      await call(server, { variables: [{ key: 'API_KEY', value: '***' }] });
+      expect(sent(client)).toContainEqual({ key: 'API_KEY', value: '***', isSecret: true });
+    });
+
+    it('removes only the keys named in remove', async () => {
+      const { client, server } = setup();
+      await call(server, { remove: ['API_KEY'] });
+      expect(sent(client)).toEqual([existing.variables[1]]);
+    });
+
+    it('rejects "***" for a secret that does not exist, without writing', async () => {
+      const { client, server } = setup();
+      const result = await call(server, { variables: [{ key: 'NOPE', value: '***', isSecret: true }] });
+      expect(result.isError).toBe(true);
+      expect(client.put).not.toHaveBeenCalled();
+    });
+
+    it('does not write when the current variables cannot be read', async () => {
+      const { client, server } = setup(vi.fn().mockRejectedValue(new Error('unreachable')));
+      const result = await call(server, { variables: [{ key: 'A', value: 'b', isSecret: true }] });
+      expect(result.isError).toBe(true);
+      expect(client.put).not.toHaveBeenCalled();
+    });
   });
 
   it('omits set_stack_secret when readonly but keeps get_stack_env', () => {

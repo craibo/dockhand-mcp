@@ -96,7 +96,7 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `check_container_updates` | Mutating | Check all containers in an environment for newer images. Returns a jobId — poll with `get_container_update_check_status`. |
 | `get_container_update_check_status` | Read-only | Check the status of an update check started by `check_container_updates`. |
 | `cancel_container_update_check` | Mutating | Cancel a running update check. |
-| `update_container` | Mutating | Recreate a container with a newer image, preserving its configuration. Blocks until done. |
+| `update_container` | Mutating | Recreate a container with a newer image, preserving its configuration. Pulls the image and keeps the container running or stopped as it was. Blocks until done. |
 | `batch_update_containers` | Mutating | Recreate several containers with their latest images. Blocks until done. |
 | `start_container` | Mutating | Start a stopped container. |
 | `stop_container` | Mutating | Stop a running container. |
@@ -121,7 +121,7 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `restart_stack` | Mutating | Restart a Compose stack, optionally with `mode` `restart` (default), `ordered` or `recreate`. Returns a jobId — poll with `get_stack_lifecycle_status`. |
 | `get_stack_lifecycle_status` | Read-only | Check the status of a stack start, stop or restart. |
 | `cancel_stack_lifecycle` | Mutating | Cancel a running stack start, stop or restart. |
-| `set_stack_secret` | Mutating | Save secret environment variables for a stack. Pass value `"***"` for a variable to keep its existing secret unchanged. |
+| `set_stack_secret` | Mutating | Add, change or remove stored variables for a stack. Variables not passed are kept. Pass value `"***"` to keep an existing secret unchanged. |
 | `set_stack_env_file` | Mutating | Overwrite the raw `.env` file content for a stack. Replaces the entire file; empty content deletes it. |
 
 ### Extended (each domain off by default — set its toggle to `true` to enable)

@@ -50,7 +50,10 @@ describe('registerUpdateTools', () => {
   });
 
   it('update_container posts options and encodes the container id', async () => {
-    const client = makeClient({ post: vi.fn().mockResolvedValue({ success: true }) });
+    const client = makeClient({
+      get: vi.fn().mockResolvedValue({ Config: { Image: 'nginx:1.27' }, State: { Running: true } }),
+      post: vi.fn().mockResolvedValue({ success: true })
+    });
     const server = new McpServer({ name: 'test', version: '0.0.0' });
     registerUpdateTools(server, client, false);
 
@@ -62,7 +65,7 @@ describe('registerUpdateTools', () => {
     });
     expect(client.post).toHaveBeenCalledWith(
       '/api/containers/my%20web/update',
-      { image: undefined, repullImage: true, startAfterUpdate: true },
+      { image: 'nginx:1.27', repullImage: true, startAfterUpdate: true },
       { env: 5 }
     );
   });
@@ -84,5 +87,56 @@ describe('registerUpdateTools', () => {
     for (const name of ['check_container_updates', 'cancel_container_update_check', 'update_container', 'batch_update_containers']) {
       expect(hasTool(server, name)).toBe(false);
     }
+  });
+
+  describe('update_container defaults', () => {
+    const inspect = (running: boolean) => ({ Config: { Image: 'nginx:1.27' }, State: { Running: running } });
+
+    function setup(get = vi.fn().mockResolvedValue(inspect(true))) {
+      const client = makeClient({ get, post: vi.fn().mockResolvedValue({ success: true }) });
+      const server = new McpServer({ name: 'test', version: '0.0.0' });
+      registerUpdateTools(server, client, false);
+      return { client, server };
+    }
+
+    it('pulls the current image and restarts a container that was running', async () => {
+      const { client, server } = setup();
+      await callTool(server, 'update_container', { environmentId: 5, containerId: 'web' });
+      expect(client.get).toHaveBeenCalledWith('/api/containers/web', { env: 5 });
+      expect(client.post).toHaveBeenCalledWith(
+        '/api/containers/web/update',
+        { image: 'nginx:1.27', repullImage: true, startAfterUpdate: true },
+        { env: 5 }
+      );
+    });
+
+    it('leaves a stopped container stopped', async () => {
+      const { client, server } = setup(vi.fn().mockResolvedValue(inspect(false)));
+      await callTool(server, 'update_container', { environmentId: 5, containerId: 'web' });
+      expect(vi.mocked(client.post).mock.calls[0][1]).toMatchObject({ startAfterUpdate: false });
+    });
+
+    it('lets explicit arguments win', async () => {
+      const { client, server } = setup();
+      await callTool(server, 'update_container', {
+        environmentId: 5,
+        containerId: 'web',
+        image: 'nginx:2',
+        repullImage: false,
+        startAfterUpdate: false
+      });
+      expect(vi.mocked(client.post).mock.calls[0][1]).toEqual({
+        image: 'nginx:2',
+        repullImage: false,
+        startAfterUpdate: false
+      });
+    });
+
+    it('does not touch the container when it cannot be inspected', async () => {
+      const { client, server } = setup(vi.fn().mockRejectedValue(new Error('unreachable')));
+      const result = await callTool(server, 'update_container', { environmentId: 5, containerId: 'web' });
+      expect(result.isError).toBe(true);
+      expect(client.post).not.toHaveBeenCalled();
+    });
   });
 });

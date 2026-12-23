@@ -6,6 +6,11 @@ import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
 import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
 
+interface ContainerInspect {
+  Config: { Image: string };
+  State: { Running: boolean };
+}
+
 export function registerUpdateTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
     'list_pending_updates',
@@ -62,20 +67,28 @@ export function registerUpdateTools(server: McpServer, client: DockhandClient, r
     'update_container',
     {
       description:
-        'Recreate a container with a newer image, preserving its configuration. Blocks until the update finishes (including the image pull), which can take a while.',
+        'Recreate a container with a newer image, preserving its configuration. By default it pulls the container\'s current image again and leaves the container running or stopped as it was. Blocks until the update finishes (including the image pull), which can take a while.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         containerId: z.string().describe('Container ID or name'),
         image: z.string().optional().describe('Image to update to, e.g. "nginx:1.27". Defaults to the container\'s current image.'),
-        repullImage: z.boolean().optional().describe('Pull the image again before recreating. Defaults to false.'),
-        startAfterUpdate: z.boolean().optional().describe('Start the container after it is recreated.')
+        repullImage: z.boolean().optional().describe('Pull the image before recreating. Defaults to true.'),
+        startAfterUpdate: z.boolean().optional().describe('Start the container after it is recreated. Defaults to whether it is running now.')
       })
     },
     async ({ environmentId, containerId, image, repullImage, startAfterUpdate }) => {
       try {
+        const path = `/api/containers/${encodeURIComponent(containerId)}`;
+        // Dockhand's own defaults stop a running container for good and pull nothing, so
+        // every option is resolved here before anything is changed.
+        const current = await client.get<ContainerInspect>(path, { env: environmentId });
         const result = await client.post(
-          `/api/containers/${encodeURIComponent(containerId)}/update`,
-          { image, repullImage, startAfterUpdate },
+          `${path}/update`,
+          {
+            image: image ?? current.Config.Image,
+            repullImage: repullImage ?? true,
+            startAfterUpdate: startAfterUpdate ?? current.State.Running
+          },
           { env: environmentId }
         );
         return toTextResult(result);
