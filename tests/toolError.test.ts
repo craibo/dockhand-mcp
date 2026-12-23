@@ -128,3 +128,20 @@ describe('redactSecrets', () => {
     expect(redactSecrets(undefined)).toBe(undefined);
   });
 });
+
+describe('output size limit', () => {
+  const big = `START${'x'.repeat(300_000)}END`;
+
+  it('cuts the middle out of oversized results and says so', () => {
+    const text = (toTextResult(big).content[0] as { text: string }).text;
+    expect(text.length).toBeLessThan(101_000);
+    expect(text).toContain('START');
+    expect(text).toContain('END');
+    expect(text).toMatch(/\d+ characters omitted/);
+  });
+
+  it('caps oversized error messages too', () => {
+    const text = (toErrorResult(new Error(big)).content[0] as { text: string }).text;
+    expect(text.length).toBeLessThan(101_000);
+  });
+});

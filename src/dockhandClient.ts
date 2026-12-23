@@ -14,6 +14,7 @@ export class DockhandError extends Error {
 
 export interface DockhandClient {
   get<T>(path: string, params?: QueryParams): Promise<T>;
+  getText(path: string, params?: QueryParams): Promise<string>;
   post<T>(path: string, body?: unknown, params?: QueryParams): Promise<T>;
   postJob<T>(path: string, body?: unknown, params?: QueryParams): Promise<T>;
   put<T>(path: string, body?: unknown, params?: QueryParams): Promise<T>;
@@ -54,39 +55,58 @@ async function parseErrorBody(response: Response): Promise<{ message: string; de
   return { message: text || response.statusText };
 }
 
-export function createDockhandClient(config: { dockhandUrl: string; dockhandApiToken: string }): DockhandClient {
-  async function request<T>(
+// Writes get far longer: updates and image pulls block until Dockhand has finished.
+const DEFAULT_TIMEOUTS = { readMs: 60_000, writeMs: 15 * 60_000 };
+
+export function createDockhandClient(
+  config: { dockhandUrl: string; dockhandApiToken: string },
+  timeouts = DEFAULT_TIMEOUTS
+): DockhandClient {
+  async function send(
     method: string,
     path: string,
     params?: QueryParams,
     body?: unknown,
     accept: string = 'application/json'
-  ): Promise<T> {
+  ): Promise<string> {
     const url = buildUrl(config.dockhandUrl, path, params);
-    const response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${config.dockhandApiToken}`,
-        Accept: accept,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined
-    });
+    const timeoutMs = method === 'GET' ? timeouts.readMs : timeouts.writeMs;
 
-    if (!response.ok) {
-      const { message, details } = await parseErrorBody(response);
-      throw new DockhandError(response.status, message, details);
-    }
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${config.dockhandApiToken}`,
+          Accept: accept,
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
 
-    const text = await response.text();
-    if (text.length === 0) {
-      return undefined as T;
+      if (!response.ok) {
+        const { message, details } = await parseErrorBody(response);
+        throw new DockhandError(response.status, message, details);
+      }
+
+      return await response.text();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        const note = method === 'GET' ? '' : ' — the operation may still be running';
+        throw new Error(`Dockhand did not respond within ${timeoutMs / 1000}s${note}`);
+      }
+      throw error;
     }
-    return JSON.parse(text) as T;
+  }
+
+  async function request<T>(...args: Parameters<typeof send>): Promise<T> {
+    const text = await send(...args);
+    return text.length === 0 ? (undefined as T) : (JSON.parse(text) as T);
   }
 
   return {
     get: (path, params) => request('GET', path, params),
+    getText: (path, params) => send('GET', path, params, undefined, 'text/plain'),
     post: (path, body, params) => request('POST', path, params, body),
     postJob: (path, body, params) => request('POST', path, params, body, 'application/json, text/event-stream'),
     put: (path, body, params) => request('PUT', path, params, body),

@@ -36,6 +36,17 @@ export function redactSecrets(data: unknown): unknown {
   return data;
 }
 
+const MAX_RESULT_CHARS = 100_000;
+
+// Keeps both ends: logs and job output matter most at the end, listings at the start.
+function capText(text: string): string {
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  const head = MAX_RESULT_CHARS * 0.3;
+  const tail = MAX_RESULT_CHARS * 0.7;
+  const omitted = text.length - head - tail;
+  return `${text.slice(0, head)}\n\n[... ${omitted} characters omitted — narrow the request with filters or a smaller limit ...]\n\n${text.slice(-tail)}`;
+}
+
 export function toErrorResult(error: unknown): McpToolResult {
   let text: string;
   if (error instanceof DockhandError) {
@@ -48,9 +59,15 @@ export function toErrorResult(error: unknown): McpToolResult {
   } else {
     text = String(error);
   }
-  return { content: [{ type: 'text', text }], isError: true };
+  return { content: [{ type: 'text', text: capText(text) }], isError: true };
 }
 
-export function toTextResult(data: unknown): McpToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(redactSecrets(data), null, 2) }] };
+/** `full` is for file contents, which must never be cut: they get edited and written back. */
+export function toTextResult(data: unknown, { full = false } = {}): McpToolResult {
+  const text = JSON.stringify(redactSecrets(data), null, 2);
+  return { content: [{ type: 'text', text: full ? text : capText(text) }] };
+}
+
+export function toLogResult(log: string): McpToolResult {
+  return { content: [{ type: 'text', text: capText(log) }] };
 }

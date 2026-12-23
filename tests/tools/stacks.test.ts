@@ -4,7 +4,7 @@ import { registerStackTools } from '../../src/tools/stacks.js';
 import type { DockhandClient } from '../../src/dockhandClient.js';
 
 function makeClient(overrides: Partial<DockhandClient> = {}): DockhandClient {
-  return { get: vi.fn(), post: vi.fn(), postJob: vi.fn(), put: vi.fn(), del: vi.fn(), ...overrides };
+  return { get: vi.fn(), getText: vi.fn(), post: vi.fn(), postJob: vi.fn(), put: vi.fn(), del: vi.fn(), ...overrides };
 }
 
 async function callTool(server: McpServer, name: string, args: Record<string, unknown>) {
@@ -232,5 +232,66 @@ describe('registerStackTools', () => {
     registerStackTools(server, makeClient(), true);
     expect(hasTool(server, 'set_stack_env_file')).toBe(false);
     expect(hasTool(server, 'get_stack_env_file')).toBe(true);
+  });
+});
+
+describe('stack compose and deploy history tools', () => {
+  function setup(overrides: Partial<DockhandClient>, readonly = true) {
+    const client = makeClient(overrides);
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerStackTools(server, client, readonly);
+    return { client, server };
+  }
+
+  it('get_stack_compose returns the whole file', async () => {
+    const content = 'x'.repeat(200_000);
+    const { client, server } = setup({ get: vi.fn().mockResolvedValue({ content }) });
+    const result = await callTool(server, 'get_stack_compose', { environmentId: 5, stackName: 'my app' });
+    expect(client.get).toHaveBeenCalledWith('/api/stacks/my%20app/compose', { env: 5 });
+    expect(result.content[0].text).toContain(content);
+  });
+
+  const env = { variables: [{ key: 'TAG', value: '1', isSecret: false }], injectedSecretKeys: ['VAULT_KEY'] };
+
+  it('validate_stack_compose validates the deployed file with the stack variables', async () => {
+    const get = vi.fn(async (path: string) => (path.endsWith('/compose') ? { content: 'services: {}' } : env));
+    const { client, server } = setup({
+      get: get as unknown as DockhandClient['get'],
+      post: vi.fn().mockResolvedValue({ findings: [] })
+    });
+    await callTool(server, 'validate_stack_compose', { environmentId: 5, stackName: 'web' });
+    expect(client.post).toHaveBeenCalledWith(
+      '/api/stacks/web/validate',
+      { compose: 'services: {}', existing: true, envVars: { TAG: '1' }, providerKeys: ['VAULT_KEY'] },
+      { env: 5 }
+    );
+  });
+
+  it('validate_stack_compose validates a proposed file instead when one is passed', async () => {
+    const { client, server } = setup({
+      get: vi.fn().mockResolvedValue({ variables: [] }),
+      post: vi.fn().mockResolvedValue({})
+    });
+    await callTool(server, 'validate_stack_compose', {
+      environmentId: 5,
+      stackName: 'new',
+      compose: 'services: {}',
+      existing: false
+    });
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(client.post).mock.calls[0][1]).toMatchObject({ compose: 'services: {}', existing: false });
+  });
+
+  it('list_stack_deploys lists runs for the environment', async () => {
+    const { client, server } = setup({ get: vi.fn().mockResolvedValue({ runs: [] }) });
+    await callTool(server, 'list_stack_deploys', { environmentId: 5, stackName: 'web' });
+    expect(client.get).toHaveBeenCalledWith('/api/stacks/web/deploys', { env: 5 });
+  });
+
+  it('get_stack_deploy_log returns the plain-text log as it is', async () => {
+    const { client, server } = setup({ getText: vi.fn().mockResolvedValue('line 1\nline 2\n') });
+    const result = await callTool(server, 'get_stack_deploy_log', { stackName: 'web', runId: 7 });
+    expect(client.getText).toHaveBeenCalledWith('/api/stacks/web/deploys/7/log');
+    expect(result.content[0].text).toBe('line 1\nline 2\n');
   });
 });
