@@ -25,6 +25,11 @@ type QueryParams = Record<string, string | number | boolean | undefined>;
 function buildUrl(baseUrl: string, path: string, params?: QueryParams): string {
   const base = baseUrl.replace(/\/$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  // URL parsing resolves "." and ".." segments (also percent-encoded), which would let a tool
+  // argument redirect the request to another endpoint.
+  if (normalizedPath.split('/').some((segment) => /^(\.|%2e){1,2}$/i.test(segment))) {
+    throw new Error(`Invalid path segment in "${normalizedPath}"`);
+  }
   const url = new URL(`${base}${normalizedPath}`);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
