@@ -5,6 +5,12 @@ import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
 import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
 
+interface StackVariable {
+  key: string;
+  value: string;
+  isSecret?: boolean;
+}
+
 export function registerStackTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
     'list_stacks',
@@ -201,26 +207,44 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'set_stack_secret',
     {
-      description: 'Save secret environment variables for a stack. Only affects variables with isSecret: true — pass the value "***" for a variable to keep its existing secret value unchanged (e.g. when round-tripping from get_stack_env without knowing the real value). Non-secret variables are not affected by this tool; use set_stack_env_file for those.',
+      description: 'Add or change secret environment variables for a stack. Variables you do not pass are kept; use remove to delete some. Pass "***" as the value to keep an existing secret unchanged. For stacks that are not git-backed, non-secret variables live in the .env file — use set_stack_env_file for those.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string(),
-        variables: z.array(
-          z.object({
-            key: z.string().describe('Variable name — must start with a letter or underscore, alphanumeric/underscore only'),
-            value: z.string().describe('Variable value, or "***" to preserve the existing secret value'),
-            isSecret: z.boolean().optional().describe('Whether this is a secret variable. Defaults to false.')
-          })
-        )
+        variables: z
+          .array(
+            z.object({
+              key: z.string().describe('Variable name — must start with a letter or underscore, alphanumeric/underscore only'),
+              value: z.string().describe('Variable value, or "***" to preserve the existing secret value'),
+              isSecret: z.boolean().optional().describe('Whether this is a secret variable. Defaults to the existing setting, or false for a new variable.')
+            })
+          )
+          .optional()
+          .describe('Variables to add or change'),
+        remove: z.array(z.string()).optional().describe('Names of stored variables to delete')
       })
     },
-    async ({ environmentId, stackName, variables }) => {
+    async ({ environmentId, stackName, variables = [], remove = [] }) => {
       try {
-        const result = await client.put(
-          `/api/stacks/${encodeURIComponent(stackName)}/env`,
-          { variables },
-          { env: environmentId }
-        );
+        const path = `/api/stacks/${encodeURIComponent(stackName)}/env`;
+        // Dockhand replaces every stored variable on PUT, so send the current set plus the changes.
+        const current = await client.get<{ variables: StackVariable[] }>(path, { env: environmentId });
+        const merged = new Map(current.variables.map((variable) => [variable.key, variable]));
+
+        for (const change of variables) {
+          const existing = merged.get(change.key);
+          const isSecret = change.isSecret ?? existing?.isSecret ?? false;
+          // "***" only means "unchanged" for a stored secret; anything else would save it literally.
+          if (change.value === '***' && !(isSecret && existing?.isSecret)) {
+            throw new Error(`Cannot keep the value of "${change.key}": there is no existing secret with that name`);
+          }
+          merged.set(change.key, { key: change.key, value: change.value, isSecret });
+        }
+        for (const key of remove) {
+          merged.delete(key);
+        }
+
+        const result = await client.put(path, { variables: [...merged.values()] }, { env: environmentId });
         return toTextResult(result);
       } catch (error) {
         return toErrorResult(error);
