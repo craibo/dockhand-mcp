@@ -139,3 +139,24 @@ describe('registerContainerTools — readonly=true', () => {
     expect(hasTool(server, 'get_container_logs')).toBe(true);
   });
 });
+
+describe('list_containers output', () => {
+  it('keeps only the compose labels, which say what stack a container belongs to', async () => {
+    const containers = [
+      {
+        name: 'web',
+        labels: { 'com.docker.compose.project': 'site', 'com.docker.compose.service': 'web', 'org.example.blurb': 'long' }
+      },
+      { name: 'plain' }
+    ];
+    const client = { get: vi.fn().mockResolvedValue(containers) } as unknown as DockhandClient;
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerContainerTools(server, client, true);
+    // @ts-expect-error accessing internal registry for direct unit testing
+    const result = await server._registeredTools['list_containers'].handler({ environmentId: 1 });
+    expect(JSON.parse(result.content[0].text)).toEqual([
+      { name: 'web', labels: { 'com.docker.compose.project': 'site', 'com.docker.compose.service': 'web' } },
+      { name: 'plain' }
+    ]);
+  });
+});

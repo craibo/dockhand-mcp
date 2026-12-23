@@ -5,11 +5,20 @@ import type { DockhandClient } from '../dockhandClient.js';
 import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
 
+// Labels are most of a listing's size. Only the ones naming the stack are kept.
+const LISTED_LABELS = ['com.docker.compose.project', 'com.docker.compose.service'];
+
+function slimContainer(container: { labels?: Record<string, string> }) {
+  const { labels, ...rest } = container;
+  if (!labels) return rest;
+  return { ...rest, labels: Object.fromEntries(Object.entries(labels).filter(([key]) => LISTED_LABELS.includes(key))) };
+}
+
 export function registerContainerTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
     'list_containers',
     {
-      description: 'List containers in a Dockhand environment.',
+      description: 'List containers in a Dockhand environment. Only the compose project and service labels are included — use get_container for the rest.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         all: z.boolean().optional().describe('Include stopped containers. Defaults to true.')
@@ -17,8 +26,11 @@ export function registerContainerTools(server: McpServer, client: DockhandClient
     },
     async ({ environmentId, all }) => {
       try {
-        const containers = await client.get('/api/containers', { env: environmentId, all });
-        return toTextResult(containers);
+        const containers = await client.get<Parameters<typeof slimContainer>[0][]>('/api/containers', {
+          env: environmentId,
+          all
+        });
+        return toTextResult(containers.map(slimContainer));
       } catch (error) {
         return toErrorResult(error);
       }

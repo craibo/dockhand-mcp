@@ -47,6 +47,43 @@ function capText(text: string): string {
   return `${text.slice(0, head)}\n\n[... ${omitted} characters omitted — narrow the request with filters or a smaller limit ...]\n\n${text.slice(-tail)}`;
 }
 
+// Cuts a list (top level, or the longest one inside an object) at whole entries, so what is
+// returned is still valid JSON and says how much is missing. Returns undefined if there is
+// no list or trimming it is not enough.
+function capList(data: unknown): string | undefined {
+  if (data === null || typeof data !== 'object') return undefined;
+  const isList = Array.isArray(data);
+  const [key, list] = isList
+    ? ['items', data]
+    : (Object.entries(data)
+        .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+        .sort((a, b) => b[1].length - a[1].length)[0] ?? []);
+  if (key === undefined || list === undefined) return undefined;
+
+  const render = (count: number) =>
+    JSON.stringify(
+      {
+        ...(isList ? {} : data),
+        [key]: list.slice(0, count),
+        omitted: list.length - count,
+        note: 'Entries omitted to fit the size limit — narrow the request with filters or a smaller limit.'
+      },
+      null,
+      2
+    );
+
+  // Binary search for the most entries that fit.
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (render(middle).length <= MAX_RESULT_CHARS) low = middle;
+    else high = middle - 1;
+  }
+  const result = render(low);
+  return low > 0 && result.length <= MAX_RESULT_CHARS ? result : undefined;
+}
+
 export function toErrorResult(error: unknown): McpToolResult {
   let text: string;
   if (error instanceof DockhandError) {
@@ -64,8 +101,10 @@ export function toErrorResult(error: unknown): McpToolResult {
 
 /** `full` is for file contents, which must never be cut: they get edited and written back. */
 export function toTextResult(data: unknown, { full = false } = {}): McpToolResult {
-  const text = JSON.stringify(redactSecrets(data), null, 2);
-  return { content: [{ type: 'text', text: full ? text : capText(text) }] };
+  const redacted = redactSecrets(data);
+  const text = JSON.stringify(redacted, null, 2);
+  const fits = full || text.length <= MAX_RESULT_CHARS;
+  return { content: [{ type: 'text', text: fits ? text : (capList(redacted) ?? capText(text)) }] };
 }
 
 export function toLogResult(log: string): McpToolResult {

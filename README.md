@@ -72,7 +72,7 @@ claude mcp add dockhand-mcp --transport http https://dockhand-mcp.example.com/mc
 
 ## Tools
 
-Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters have the middle cut out (compose and `.env` file contents are never cut). Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
+Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters are trimmed: lists are cut at whole entries with a count of what is missing, other text has the middle cut out (compose and `.env` file contents are never cut). `list_containers` includes only the compose project and service labels. Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
 
 Every tool except `list_environments`, `list_users`, `get_user`, `list_roles`, `list_registries`, and `list_schedules` requires an `environmentId` (or an id scoped to a specific stored resource) — call `list_environments` first to discover valid environment IDs.
 
