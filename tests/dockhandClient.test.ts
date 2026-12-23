@@ -205,3 +205,19 @@ describe('DockhandClient', () => {
     });
   });
 });
+
+describe('DockhandClient path safety', () => {
+  // encodeURIComponent leaves "." and ".." intact, and URL parsing would then resolve them,
+  // sending the request to a different endpoint than the tool intended.
+  it.each(['/api/containers/..', '/api/containers/.', '/api/stacks/../env', '/api/jobs/%2e%2E'])(
+    'rejects %s without sending a request',
+    async (path) => {
+      await expect(client.del(path)).rejects.toThrow('Invalid path segment');
+    }
+  );
+
+  it('still allows dots inside a path segment', async () => {
+    server.use(http.get('http://dockhand:3000/api/volumes/my..data', () => HttpResponse.json({ ok: true })));
+    await expect(client.get('/api/volumes/my..data')).resolves.toEqual({ ok: true });
+  });
+});
