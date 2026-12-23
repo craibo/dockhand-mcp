@@ -16,6 +16,8 @@ import { registerGitTools } from './tools/git.js';
 import { registerScheduleTools } from './tools/schedules.js';
 import { registerUpdateTools } from './tools/updates.js';
 import { registerExecTools } from './tools/exec.js';
+import { registerMonitoringTools } from './tools/monitoring.js';
+import { annotateTools } from './annotations.js';
 
 export function buildServer(client: DockhandClient, config: Config): McpServer {
   const server = new McpServer({ name: 'dockhand-mcp', version: '0.6.4' });
@@ -27,6 +29,7 @@ export function buildServer(client: DockhandClient, config: Config): McpServer {
   registerNetworkTools(server, client);
   registerStackTools(server, client, config.readonly);
   registerUpdateTools(server, client, config.readonly);
+  registerMonitoringTools(server, client);
 
   if (config.enableBackups) {
     registerBackupTools(server, client, config.readonly);
@@ -50,5 +53,6 @@ export function buildServer(client: DockhandClient, config: Config): McpServer {
     registerExecTools(server, client, config.readonly);
   }
 
+  annotateTools(server);
   return server;
 }

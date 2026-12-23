@@ -221,3 +221,30 @@ describe('DockhandClient path safety', () => {
     await expect(client.get('/api/volumes/my..data')).resolves.toEqual({ ok: true });
   });
 });
+
+describe('DockhandClient timeouts and text responses', () => {
+  const config = { dockhandUrl: 'http://dockhand:3000', dockhandApiToken: 'dh_test' };
+  const slow = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return HttpResponse.json({});
+  };
+
+  it('gives up on a read that takes too long', async () => {
+    server.use(http.get('http://dockhand:3000/api/slow', slow));
+    const impatient = createDockhandClient(config, { readMs: 20, writeMs: 5_000 });
+    await expect(impatient.get('/api/slow')).rejects.toThrow('did not respond within');
+  });
+
+  it('allows writes longer than reads, then warns they may still be running', async () => {
+    server.use(http.post('http://dockhand:3000/api/slow', slow));
+    await expect(createDockhandClient(config, { readMs: 20, writeMs: 5_000 }).post('/api/slow')).resolves.toEqual({});
+    await expect(createDockhandClient(config, { readMs: 20, writeMs: 20 }).post('/api/slow')).rejects.toThrow(
+      'may still be running'
+    );
+  });
+
+  it('getText returns the body without parsing it', async () => {
+    server.use(http.get('http://dockhand:3000/api/log', () => HttpResponse.text('not json')));
+    await expect(client.getText('/api/log')).resolves.toBe('not json');
+  });
+});

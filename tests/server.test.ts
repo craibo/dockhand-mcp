@@ -84,7 +84,7 @@ describe('buildServer — core v1 tools', () => {
         'set_stack_env_file'
       ])
     );
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(52);
   });
 
   it('omits mutating tools when readonly=true', () => {
@@ -112,7 +112,7 @@ describe('buildServer — core v1 tools', () => {
         'get_stack_env_file'
       ])
     );
-    expect(names).toHaveLength(18);
+    expect(names).toHaveLength(27);
   });
 });
 
@@ -197,5 +197,40 @@ describe('buildServer — readonly still gates mutating tools within an enabled 
     expect(hasTool(server, 'run_backup_config')).toBe(false);
     expect(hasTool(server, 'get_backup_run_status')).toBe(true);
     expect(hasTool(server, 'cancel_backup_run')).toBe(false);
+  });
+});
+
+describe('buildServer — tool annotations', () => {
+  const everything: Config = {
+    ...baseConfig,
+    enableBackups: true,
+    enableUsers: true,
+    enableRegistries: true,
+    enableVulnerabilities: true,
+    enableGit: true,
+    enableSchedules: true,
+    enableExec: true
+  };
+  const annotationsOf = (server: ReturnType<typeof buildServer>, name: string) =>
+    // @ts-expect-error accessing internal registry for direct unit testing
+    server._registeredTools[name].annotations as { readOnlyHint: boolean; destructiveHint?: boolean };
+
+  it('marks exactly the tools that survive readonly mode as read-only', () => {
+    const full = buildServer(makeClient(), everything);
+    const safe = new Set(toolNames(buildServer(makeClient(), { ...everything, readonly: true })));
+    for (const name of toolNames(full)) {
+      expect({ name, readOnly: annotationsOf(full, name)?.readOnlyHint }).toEqual({ name, readOnly: safe.has(name) });
+    }
+  });
+
+  it.each(['remove_volume', 'down_stack', 'update_container', 'exec_container', 'set_stack_env_file', 'run_schedule'])(
+    'marks %s as destructive',
+    (name) => {
+      expect(annotationsOf(buildServer(makeClient(), everything), name).destructiveHint).toBe(true);
+    }
+  );
+
+  it.each(['start_container', 'pull_image', 'check_container_updates'])('marks %s as not destructive', (name) => {
+    expect(annotationsOf(buildServer(makeClient(), everything), name).destructiveHint).toBe(false);
   });
 });

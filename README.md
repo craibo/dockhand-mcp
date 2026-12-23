@@ -72,6 +72,8 @@ claude mcp add dockhand-mcp --transport http https://dockhand-mcp.example.com/mc
 
 ## Tools
 
+Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters have the middle cut out (compose and `.env` file contents are never cut). Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
+
 Every tool except `list_environments`, `list_users`, `get_user`, `list_roles`, `list_registries`, and `list_schedules` requires an `environmentId` (or an id scoped to a specific stored resource) — call `list_environments` first to discover valid environment IDs.
 
 Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardless of the domain toggle below.
@@ -122,6 +124,15 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `get_stack_lifecycle_status` | Read-only | Check the status of a stack start, stop or restart. |
 | `cancel_stack_lifecycle` | Mutating | Cancel a running stack start, stop or restart. |
 | `set_stack_secret` | Mutating | Add, change or remove stored variables for a stack. Variables not passed are kept. Pass value `"***"` to keep an existing secret unchanged. |
+| `get_stack_compose` | Read-only | Get a stack's compose file. Shown as written, including any secret typed into it. |
+| `validate_stack_compose` | Read-only | Lint the current or a proposed compose file before deploying. |
+| `list_stack_deploys` | Read-only | List recorded deploy runs for a stack. |
+| `get_stack_deploy_log` | Read-only | Get the log of one deploy run. |
+| `get_disk_usage` | Read-only | Docker disk usage for an environment. |
+| `list_container_stats` | Read-only | Stats for every running container. |
+| `get_dashboard_stats` | Read-only | Summary per environment. |
+| `list_activity` | Read-only | Container events, filtered and paginated. |
+| `get_activity_stats` | Read-only | Event totals by action. |
 | `set_stack_env_file` | Mutating | Overwrite the raw `.env` file content for a stack. Replaces the entire file; empty content deletes it. |
 
 ### Extended (each domain off by default — set its toggle to `true` to enable)

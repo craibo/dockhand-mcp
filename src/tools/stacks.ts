@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
-import { toErrorResult, toTextResult } from '../toolError.js';
+import { toErrorResult, toLogResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
 import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
 
@@ -68,7 +68,96 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
     async ({ environmentId, stackName }) => {
       try {
         const result = await client.get(`/api/stacks/${encodeURIComponent(stackName)}/env/raw`, { env: environmentId });
+        return toTextResult(result, { full: true });
+      } catch (error) {
+        return toErrorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'get_stack_compose',
+    {
+      description:
+        'Get the compose file of a stack and its resolved paths. Returned as written, so any secret typed directly into the file is visible.',
+      inputSchema: z.object({ environmentId: environmentIdSchema, stackName: z.string() })
+    },
+    async ({ environmentId, stackName }) => {
+      try {
+        const result = await client.get(`/api/stacks/${encodeURIComponent(stackName)}/compose`, { env: environmentId });
+        return toTextResult(result, { full: true });
+      } catch (error) {
+        return toErrorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'validate_stack_compose',
+    {
+      description:
+        'Lint a compose file before deploying: syntax, plus clashes with running containers, ports and so on. Changes nothing. Uses the stack\'s stored variables.',
+      inputSchema: z.object({
+        environmentId: environmentIdSchema,
+        stackName: z.string(),
+        compose: z.string().optional().describe('Proposed compose file content. Omit to validate the stack\'s current file.'),
+        existing: z.boolean().optional().describe('Set false for a stack that does not exist yet. Defaults to true.')
+      })
+    },
+    async ({ environmentId, stackName, compose, existing = true }) => {
+      try {
+        const base = `/api/stacks/${encodeURIComponent(stackName)}`;
+        const content =
+          compose ?? (await client.get<{ content: string }>(`${base}/compose`, { env: environmentId })).content;
+        const env = await client.get<{ variables: StackVariable[]; injectedSecretKeys?: string[] }>(`${base}/env`, {
+          env: environmentId
+        });
+        // Secret values arrive masked, which is enough: the linter only needs to know they are set.
+        const result = await client.post(
+          `${base}/validate`,
+          {
+            compose: content,
+            existing,
+            envVars: Object.fromEntries(env.variables.map(({ key, value }) => [key, value])),
+            providerKeys: env.injectedSecretKeys
+          },
+          { env: environmentId }
+        );
         return toTextResult(result);
+      } catch (error) {
+        return toErrorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'list_stack_deploys',
+    {
+      description: 'List recorded deploy runs for a stack, with status and error message.',
+      inputSchema: z.object({ environmentId: environmentIdSchema, stackName: z.string() })
+    },
+    async ({ environmentId, stackName }) => {
+      try {
+        const result = await client.get(`/api/stacks/${encodeURIComponent(stackName)}/deploys`, { env: environmentId });
+        return toTextResult(result);
+      } catch (error) {
+        return toErrorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'get_stack_deploy_log',
+    {
+      description: 'Get the log of one deploy run.',
+      inputSchema: z.object({
+        stackName: z.string(),
+        runId: z.number().int().positive().describe('Run ID, from list_stack_deploys')
+      })
+    },
+    async ({ stackName, runId }) => {
+      try {
+        return toLogResult(await client.getText(`/api/stacks/${encodeURIComponent(stackName)}/deploys/${runId}/log`));
       } catch (error) {
         return toErrorResult(error);
       }
