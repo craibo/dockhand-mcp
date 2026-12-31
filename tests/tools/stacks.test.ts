@@ -87,15 +87,15 @@ describe('registerStackTools', () => {
     expect(hasTool(server, 'list_stacks')).toBe(true);
   });
 
-  it('registers status and cancel tools for deploy, down and lifecycle jobs', () => {
+  it('registers status but no cancel tools for deploy, down and lifecycle jobs', () => {
     const server = new McpServer({ name: 'test', version: '0.0.0' });
     registerStackTools(server, makeClient(), false);
     expect(hasTool(server, 'get_stack_deploy_status')).toBe(true);
-    expect(hasTool(server, 'cancel_stack_deploy')).toBe(true);
+    expect(hasTool(server, 'cancel_stack_deploy')).toBe(false);
     expect(hasTool(server, 'get_stack_down_status')).toBe(true);
-    expect(hasTool(server, 'cancel_stack_down')).toBe(true);
+    expect(hasTool(server, 'cancel_stack_down')).toBe(false);
     expect(hasTool(server, 'get_stack_lifecycle_status')).toBe(true);
-    expect(hasTool(server, 'cancel_stack_lifecycle')).toBe(true);
+    expect(hasTool(server, 'cancel_stack_lifecycle')).toBe(false);
   });
 
   it('get_stack_deploy_status calls client.get on the jobs endpoint', async () => {
@@ -105,15 +105,6 @@ describe('registerStackTools', () => {
 
     await callTool(server, 'get_stack_deploy_status', { jobId: 'job-1' });
     expect(client.get).toHaveBeenCalledWith('/api/jobs/job-1');
-  });
-
-  it('cancel_stack_deploy calls client.del on the jobs endpoint', async () => {
-    const client = makeClient({ del: vi.fn().mockResolvedValue({ cancelled: true }) });
-    const server = new McpServer({ name: 'test', version: '0.0.0' });
-    registerStackTools(server, client, false);
-
-    await callTool(server, 'cancel_stack_deploy', { jobId: 'job-1' });
-    expect(client.del).toHaveBeenCalledWith('/api/jobs/job-1');
   });
 
   it('omits cancel tools but keeps status tools when readonly', () => {

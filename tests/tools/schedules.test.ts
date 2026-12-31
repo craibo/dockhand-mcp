@@ -115,3 +115,25 @@ describe('registerScheduleTools — readonly=true', () => {
     expect(hasTool(server, 'list_schedules')).toBe(true);
   });
 });
+
+describe('schedule types', () => {
+  async function run(name: string, args: Record<string, unknown>) {
+    const client = { post: vi.fn().mockResolvedValue({ success: true }) } as unknown as DockhandClient;
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerScheduleTools(server, client, false);
+    // @ts-expect-error accessing internal registry for direct unit testing
+    const tool = server._registeredTools[name];
+    await tool.handler(args);
+    return { client, tool };
+  }
+
+  it.each(['build_cache_prune', 'container_start', 'container_stop'])('accepts %s', async (scheduleType) => {
+    const { tool } = await run('run_schedule', { scheduleType: 'backup', scheduleId: 1 });
+    expect(tool.inputSchema.safeParse({ scheduleType, scheduleId: 1 }).success).toBe(true);
+  });
+
+  it('toggles a system cleanup job on the system route', async () => {
+    const { client } = await run('toggle_schedule', { scheduleType: 'system_cleanup', scheduleId: 2 });
+    expect(client.post).toHaveBeenCalledWith('/api/schedules/system/2/toggle');
+  });
+});

@@ -248,3 +248,15 @@ describe('DockhandClient timeouts and text responses', () => {
     await expect(client.getText('/api/log')).resolves.toBe('not json');
   });
 });
+
+describe('DockhandClient unreachable environments', () => {
+  // Dockhand answers 200 with an empty list and only this header to say the host is down.
+  it('raises instead of returning an empty list', async () => {
+    server.use(
+      http.get('http://dockhand:3000/api/containers', () =>
+        HttpResponse.json([], { headers: { 'X-Dockhand-Env-Error': 'unreachable' } })
+      )
+    );
+    await expect(client.get('/api/containers', { env: 2 })).rejects.toThrow('cannot reach this environment');
+  });
+});

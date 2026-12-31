@@ -7,10 +7,13 @@ import { toErrorResult, toTextResult } from '../toolError.js';
 const scheduleTypeSchema = z
   .enum([
     'container_update',
+    'container_start',
+    'container_stop',
     'git_stack_sync',
     'system_cleanup',
     'env_update_check',
     'image_prune',
+    'build_cache_prune',
     'backup',
     'repo_prune',
     'repo_check',
@@ -103,7 +106,9 @@ export function registerScheduleTools(server: McpServer, client: DockhandClient,
     },
     async ({ scheduleType, scheduleId }) => {
       try {
-        const result = await client.post(`/api/schedules/${scheduleType}/${scheduleId}/toggle`);
+        // System cleanup jobs are toggled on their own route; the generic one refuses them.
+        const type = scheduleType === 'system_cleanup' ? 'system' : scheduleType;
+        const result = await client.post(`/api/schedules/${type}/${scheduleId}/toggle`);
         return toTextResult(result);
       } catch (error) {
         return toErrorResult(error);

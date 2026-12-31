@@ -72,7 +72,7 @@ claude mcp add dockhand-mcp --transport http https://dockhand-mcp.example.com/mc
 
 ## Tools
 
-Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters are trimmed: lists are cut at whole entries with a count of what is missing, other text has the middle cut out (compose and `.env` file contents are never cut). `list_containers` includes only the compose project and service labels. Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
+Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters are trimmed: lists are cut at whole entries with a count of what is missing, other text has the middle cut out (compose and `.env` file contents are never cut). `list_containers` includes only the compose project and service labels. A failure that Dockhand reports inside a successful response is marked as an error, as is an unreachable environment. Only vulnerability scans and backups can be cancelled. Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
 
 Every tool except `list_environments`, `list_users`, `get_user`, `list_roles`, `list_registries`, and `list_schedules` requires an `environmentId` (or an id scoped to a specific stored resource) — call `list_environments` first to discover valid environment IDs.
 
@@ -97,7 +97,6 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `list_pending_updates` | Read-only | List containers that have a newer image available, from the last update check. |
 | `check_container_updates` | Mutating | Check all containers in an environment for newer images. Returns a jobId — poll with `get_container_update_check_status`. |
 | `get_container_update_check_status` | Read-only | Check the status of an update check started by `check_container_updates`. |
-| `cancel_container_update_check` | Mutating | Cancel a running update check. |
 | `update_container` | Mutating | Recreate a container with a newer image, preserving its configuration. Pulls the image and keeps the container running or stopped as it was. Blocks until done. |
 | `batch_update_containers` | Mutating | Recreate several containers with their latest images. Blocks until done. |
 | `start_container` | Mutating | Start a stopped container. |
@@ -109,20 +108,16 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `remove_container` | Mutating | Remove (delete) a container. |
 | `pull_image` | Mutating | Pull an image from a registry. Returns immediately with a jobId — poll with `get_image_pull_status`. |
 | `get_image_pull_status` | Read-only | Check the status of an image pull started by `pull_image`. |
-| `cancel_image_pull` | Mutating | Cancel a running image pull started by `pull_image`. |
 | `remove_image` | Mutating | Remove (delete) an image. |
 | `remove_volume` | Mutating | Remove (delete) a volume. |
 | `deploy_stack` | Mutating | Deploy (up) a Compose stack. Returns immediately with a jobId — poll with `get_stack_deploy_status`. |
 | `get_stack_deploy_status` | Read-only | Check the status of a stack deploy started by `deploy_stack`. |
-| `cancel_stack_deploy` | Mutating | Cancel a running stack deploy started by `deploy_stack`. |
 | `down_stack` | Mutating | Take a Compose stack down (`docker compose down`) — stops and removes its containers. Returns immediately with a jobId — poll with `get_stack_down_status`. |
 | `get_stack_down_status` | Read-only | Check the status of a stack down started by `down_stack`. |
-| `cancel_stack_down` | Mutating | Cancel a running stack down started by `down_stack`. |
 | `start_stack` | Mutating | Start a stopped Compose stack. Returns immediately with a jobId — poll with `get_stack_lifecycle_status`. |
 | `stop_stack` | Mutating | Stop a Compose stack (`docker compose stop`), keeping its containers. Returns a jobId — poll with `get_stack_lifecycle_status`. |
 | `restart_stack` | Mutating | Restart a Compose stack, optionally with `mode` `restart` (default), `ordered` or `recreate`. Returns a jobId — poll with `get_stack_lifecycle_status`. |
 | `get_stack_lifecycle_status` | Read-only | Check the status of a stack start, stop or restart. |
-| `cancel_stack_lifecycle` | Mutating | Cancel a running stack start, stop or restart. |
 | `set_stack_secret` | Mutating | Add, change or remove stored variables for a stack. Variables not passed are kept. Pass value `"***"` to keep an existing secret unchanged. |
 | `get_stack_compose` | Read-only | Get a stack's compose file. Shown as written, including any secret typed into it. |
 | `validate_stack_compose` | Read-only | Lint the current or a proposed compose file before deploying. |
@@ -143,7 +138,7 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | Backups | `DOCKHAND_MCP_ENABLE_BACKUPS` | disabled by default | `list_snapshots` | Read-only | List backup snapshots, optionally scoped to a single backup config. |
 | Backups | `DOCKHAND_MCP_ENABLE_BACKUPS` | disabled by default | `run_backup_config` | Mutating | Manually trigger a backup config to run now. Returns immediately with a jobId — poll with `get_backup_run_status`. |
 | Backups | `DOCKHAND_MCP_ENABLE_BACKUPS` | disabled by default | `get_backup_run_status` | Read-only | Check the status of a backup run started by `run_backup_config`. |
-| Backups | `DOCKHAND_MCP_ENABLE_BACKUPS` | disabled by default | `cancel_backup_run` | Mutating | Cancel a running backup started by `run_backup_config`. |
+| Backups | `DOCKHAND_MCP_ENABLE_BACKUPS` | disabled by default | `cancel_backup_run` | Mutating | Stop the backup running for a backup config. |
 | Users/Roles | `DOCKHAND_MCP_ENABLE_USERS` | disabled by default | `list_users` | Read-only | List all Dockhand users. |
 | Users/Roles | `DOCKHAND_MCP_ENABLE_USERS` | disabled by default | `get_user` | Read-only | Get details for a single Dockhand user. |
 | Users/Roles | `DOCKHAND_MCP_ENABLE_USERS` | disabled by default | `list_roles` | Read-only | List all Dockhand roles. Requires an Enterprise license (returns an error on free-tier instances with auth enabled). |
@@ -156,7 +151,6 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | Git deploy | `DOCKHAND_MCP_ENABLE_GIT` | disabled by default | `sync_git_stack` | Mutating | Pull the latest commit for a git-backed stack from its remote, without redeploying. |
 | Git deploy | `DOCKHAND_MCP_ENABLE_GIT` | disabled by default | `deploy_git_stack` | Mutating | Sync and redeploy a git-backed stack. Returns immediately with a jobId — poll with `get_git_deploy_status`. Check the `success` field in the final result once done — a failed deploy is reported there, not as a tool error. |
 | Git deploy | `DOCKHAND_MCP_ENABLE_GIT` | disabled by default | `get_git_deploy_status` | Read-only | Check the status of a git stack deploy started by `deploy_git_stack`. |
-| Git deploy | `DOCKHAND_MCP_ENABLE_GIT` | disabled by default | `cancel_git_deploy` | Mutating | Cancel a running git stack deploy started by `deploy_git_stack`. |
 | Schedules | `DOCKHAND_MCP_ENABLE_SCHEDULES` | disabled by default | `list_schedules` | Read-only | List all active Dockhand schedules (container auto-updates, git stack syncs, backups, and system jobs). Execution `details` and `logs` are omitted unless `includeExecutionDetails` is `true`. |
 | Schedules | `DOCKHAND_MCP_ENABLE_SCHEDULES` | disabled by default | `run_schedule` | Mutating | Manually trigger a schedule to run now. |
 | Schedules | `DOCKHAND_MCP_ENABLE_SCHEDULES` | disabled by default | `toggle_schedule` | Mutating | Enable or disable a schedule. Flips its current enabled state — check the returned `enabled` field to see the new state. |

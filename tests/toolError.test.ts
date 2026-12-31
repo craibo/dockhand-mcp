@@ -168,3 +168,28 @@ describe('output size limit on lists', () => {
     expect(result.events.length + result.omitted).toBe(500);
   });
 });
+
+describe('failures reported inside a successful response', () => {
+  it.each([
+    ['a failed operation', { success: false, error: 'compose failed' }],
+    ['a failed image pull job', { status: 'done', result: { status: 'error', error: 'not found' } }],
+    ['a failed deploy job', { status: 'done', result: { success: false } }],
+    ['a job that errored', { status: 'error', lines: [] }],
+    ['an error body', { error: 'repository is locked' }],
+    ['a partly failed batch', { success: true, summary: { total: 2, success: 1, failed: 1 } }]
+  ])('flags %s as an error and keeps the detail', (_label, data) => {
+    const result = toTextResult(data);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual(data);
+  });
+
+  it.each([
+    ['a running job', { status: 'running', result: null }],
+    ['a successful job', { status: 'done', result: { success: true } }],
+    ['a clean batch', { success: true, summary: { failed: 0 } }],
+    ['a list', [{ status: 'error' }]],
+    ['an empty error field', { error: null }]
+  ])('does not flag %s', (_label, data) => {
+    expect(toTextResult(data).isError).toBeUndefined();
+  });
+});

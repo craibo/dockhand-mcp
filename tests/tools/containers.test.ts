@@ -160,3 +160,35 @@ describe('list_containers output', () => {
     ]);
   });
 });
+
+describe('get_container_logs time filters', () => {
+  async function run(args: Record<string, unknown>) {
+    const client = { get: vi.fn().mockResolvedValue({ logs: '' }) } as unknown as DockhandClient;
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerContainerTools(server, client, true);
+    // @ts-expect-error accessing internal registry for direct unit testing
+    const tool = server._registeredTools['get_container_logs'];
+    const result = await tool.handler({ environmentId: 1, containerId: 'web', ...args });
+    return { client, result };
+  }
+  const sent = (client: DockhandClient) => vi.mocked(client.get).mock.calls[0][1];
+
+  // Dockhand passes these straight to Docker, which only understands Unix seconds.
+  it('converts RFC3339 and durations to Unix seconds', async () => {
+    vi.useFakeTimers({ now: new Date('2026-01-01T01:00:00Z') });
+    const { client } = await run({ since: '1h30m', until: '2026-01-01T10:30:00+10:00' });
+    vi.useRealTimers();
+    expect(sent(client)).toMatchObject({ since: '1767223800', until: '1767227400' });
+  });
+
+  it('leaves Unix seconds as they are', async () => {
+    const { client } = await run({ since: '1767225600' });
+    expect(sent(client)).toMatchObject({ since: '1767225600' });
+  });
+
+  it('rejects a time it cannot read', async () => {
+    const { client, result } = await run({ since: 'yesterday' });
+    expect(result.isError).toBe(true);
+    expect(client.get).not.toHaveBeenCalled();
+  });
+});

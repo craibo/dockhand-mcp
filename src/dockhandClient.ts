@@ -89,6 +89,14 @@ export function createDockhandClient(
         throw new DockhandError(response.status, message, details);
       }
 
+      // Listings answer 200 and empty when the Docker host is down; only this header says so.
+      const environmentError = response.headers.get('X-Dockhand-Env-Error');
+      if (environmentError) {
+        throw new Error(
+          `Dockhand cannot reach this environment (${environmentError}), so an empty result does not mean there is nothing there`
+        );
+      }
+
       return await response.text();
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {

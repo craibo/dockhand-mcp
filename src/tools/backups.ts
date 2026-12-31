@@ -4,7 +4,7 @@ import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
 import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
-import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
+import { registerJobStatusTool } from '../jobStatus.js';
 
 export function registerBackupTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
@@ -30,14 +30,18 @@ export function registerBackupTools(server: McpServer, client: DockhandClient, r
   server.registerTool(
     'list_snapshots',
     {
-      description: 'List backup snapshots, optionally scoped to a single backup config.',
+      description: 'List backup snapshots for a backup config or a destination. Pass one of configId or destinationId.',
       inputSchema: z.object({
-        configId: z.number().int().positive().optional().describe('Backup config ID, from list_backup_configs. Omit to list recent snapshots across all configs.')
+        configId: z.number().int().positive().optional().describe('Backup config ID, from list_backup_configs'),
+        destinationId: z.number().int().positive().optional().describe('Backup destination ID, shown on each backup config')
       })
     },
-    async ({ configId }) => {
+    async ({ configId, destinationId }) => {
       try {
-        const snapshots = await client.get('/api/backup/snapshots', { configId });
+        if (configId === undefined && destinationId === undefined) {
+          throw new Error('Pass configId or destinationId');
+        }
+        const snapshots = await client.get('/api/backup/snapshots', { configId, destinationId });
         return toTextResult(snapshots);
       } catch (error) {
         return toErrorResult(error);
@@ -68,5 +72,20 @@ export function registerBackupTools(server: McpServer, client: DockhandClient, r
       }
     }
   );
-  registerJobCancelTool(server, client, 'cancel_backup_run', 'Cancel a running backup started by run_backup_config.');
+  server.registerTool(
+    'cancel_backup_run',
+    {
+      description: 'Stop the backup that is currently running for a backup config.',
+      inputSchema: z.object({
+        configId: z.number().int().positive().describe('Backup config ID, from list_backup_configs')
+      })
+    },
+    async ({ configId }) => {
+      try {
+        return toTextResult(await client.post(`/api/backup/configs/${configId}/stop`));
+      } catch (error) {
+        return toErrorResult(error);
+      }
+    }
+  );
 }

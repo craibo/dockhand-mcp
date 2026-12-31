@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
 import { toErrorResult, toLogResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
-import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
+import { registerJobStatusTool } from '../jobStatus.js';
 
 interface StackVariable {
   key: string;
@@ -171,7 +171,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'deploy_stack',
     {
-      description: 'Deploy (up) a Compose stack. Returns immediately with a jobId — call get_stack_deploy_status with that jobId to check progress, and cancel_stack_deploy to abort.',
+      description: 'Deploy (up) a Compose stack. Returns immediately with a jobId — call get_stack_deploy_status with that jobId to check progress.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string(),
@@ -193,12 +193,11 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
       }
     }
   );
-  registerJobCancelTool(server, client, 'cancel_stack_deploy', 'Cancel a running stack deploy started by deploy_stack.');
 
   server.registerTool(
     'down_stack',
     {
-      description: 'Take a Compose stack down (docker compose down) — stops AND removes its containers, keeping compose files. Use stop_stack to stop containers without removing them. Returns immediately with a jobId — call get_stack_down_status with that jobId to check progress, and cancel_stack_down to abort.',
+      description: 'Take a Compose stack down (docker compose down) — stops AND removes its containers, keeping compose files. Use stop_stack to stop containers without removing them. Returns immediately with a jobId — call get_stack_down_status with that jobId to check progress.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string(),
@@ -218,12 +217,11 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
       }
     }
   );
-  registerJobCancelTool(server, client, 'cancel_stack_down', 'Cancel a running stack down started by down_stack.');
 
   server.registerTool(
     'start_stack',
     {
-      description: 'Start a stopped Compose stack. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress, and cancel_stack_lifecycle to abort.',
+      description: 'Start a stopped Compose stack. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress.',
       inputSchema: z.object({ environmentId: environmentIdSchema, stackName: z.string() })
     },
     async ({ environmentId, stackName }) => {
@@ -243,7 +241,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'stop_stack',
     {
-      description: 'Stop a Compose stack (docker compose stop) — containers are stopped but kept, so start_stack can resume them. Use down_stack to also remove the containers. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress, and cancel_stack_lifecycle to abort.',
+      description: 'Stop a Compose stack (docker compose stop) — containers are stopped but kept, so start_stack can resume them. Use down_stack to also remove the containers. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress.',
       inputSchema: z.object({ environmentId: environmentIdSchema, stackName: z.string() })
     },
     async ({ environmentId, stackName }) => {
@@ -263,7 +261,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'restart_stack',
     {
-      description: 'Restart a Compose stack. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress, and cancel_stack_lifecycle to abort.',
+      description: 'Restart a Compose stack. Returns immediately with a jobId — call get_stack_lifecycle_status with that jobId to check progress.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string(),
@@ -285,12 +283,6 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
         return toErrorResult(error);
       }
     }
-  );
-  registerJobCancelTool(
-    server,
-    client,
-    'cancel_stack_lifecycle',
-    'Cancel a running stack start, stop or restart started by start_stack, stop_stack or restart_stack.'
   );
 
   server.registerTool(

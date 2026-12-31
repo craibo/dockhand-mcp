@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
 import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
-import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
+import { registerJobStatusTool } from '../jobStatus.js';
 
 export function registerImageTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
@@ -31,7 +31,7 @@ export function registerImageTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'pull_image',
     {
-      description: 'Pull an image from a registry. Returns immediately with a jobId — call get_image_pull_status with that jobId to check progress, and cancel_image_pull to abort.',
+      description: 'Pull an image from a registry. Returns immediately with a jobId — call get_image_pull_status with that jobId to check progress.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         image: z.string().describe('Image reference, e.g. nginx:latest'),
@@ -47,7 +47,6 @@ export function registerImageTools(server: McpServer, client: DockhandClient, re
       }
     }
   );
-  registerJobCancelTool(server, client, 'cancel_image_pull', 'Cancel a running image pull started by pull_image.');
 
   server.registerTool(
     'remove_image',

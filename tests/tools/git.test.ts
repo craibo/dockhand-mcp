@@ -57,11 +57,11 @@ describe('registerGitTools — mutating tools when readonly=false', () => {
     expect(result.content[0].text).toContain('job-1');
   });
 
-  it('registers status and cancel tools for deploy_git_stack', () => {
+  it('registers a status tool and no cancel tool for deploy_git_stack', () => {
     const server = new McpServer({ name: 'test', version: '0.0.0' });
     registerGitTools(server, makeClient(), false);
     expect(hasTool(server, 'get_git_deploy_status')).toBe(true);
-    expect(hasTool(server, 'cancel_git_deploy')).toBe(true);
+    expect(hasTool(server, 'cancel_git_deploy')).toBe(false);
   });
 
   it('get_git_deploy_status calls client.get on the jobs endpoint', async () => {
