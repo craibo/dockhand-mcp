@@ -98,3 +98,36 @@ describe('registerBackupTools — readonly=true', () => {
     expect(hasTool(server, 'cancel_backup_run')).toBe(false);
   });
 });
+
+describe('cancel_backup_run', () => {
+  it('uses the backup stop endpoint, which takes the config ID', async () => {
+    const client = { post: vi.fn().mockResolvedValue({ success: true, stopped: true }) } as unknown as DockhandClient;
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerBackupTools(server, client, false);
+    // @ts-expect-error accessing internal registry for direct unit testing
+    await server._registeredTools['cancel_backup_run'].handler({ configId: 3 });
+    expect(client.post).toHaveBeenCalledWith('/api/backup/configs/3/stop');
+  });
+});
+
+describe('list_snapshots', () => {
+  async function run(args: Record<string, unknown>) {
+    const client = { get: vi.fn().mockResolvedValue([]) } as unknown as DockhandClient;
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerBackupTools(server, client, true);
+    // @ts-expect-error accessing internal registry for direct unit testing
+    const result = await server._registeredTools['list_snapshots'].handler(args);
+    return { client, result };
+  }
+
+  it('can list by destination', async () => {
+    const { client } = await run({ destinationId: 2 });
+    expect(client.get).toHaveBeenCalledWith('/api/backup/snapshots', { configId: undefined, destinationId: 2 });
+  });
+
+  it('asks for a config or destination instead of sending a request Dockhand rejects', async () => {
+    const { client, result } = await run({});
+    expect(result.isError).toBe(true);
+    expect(client.get).not.toHaveBeenCalled();
+  });
+});

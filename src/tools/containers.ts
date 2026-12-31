@@ -14,6 +14,25 @@ function slimContainer(container: { labels?: Record<string, string> }) {
   return { ...rest, labels: Object.fromEntries(Object.entries(labels).filter(([key]) => LISTED_LABELS.includes(key))) };
 }
 
+const DURATION_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
+
+// Dockhand hands since/until to Docker untouched, and Docker wants Unix seconds.
+function toUnixSeconds(value: string | undefined): string | undefined {
+  if (value === undefined || /^\d+(\.\d+)?$/.test(value)) return value;
+  if (/^(\d+[smhd])+$/.test(value)) {
+    const ago = [...value.matchAll(/(\d+)([smhd])/g)].reduce(
+      (total, [, amount, unit]) => total + Number(amount) * DURATION_SECONDS[unit!]!,
+      0
+    );
+    return String(Math.floor(Date.now() / 1000) - ago);
+  }
+  const time = /^\d{4}-\d{2}-\d{2}/.test(value) ? Date.parse(value) : NaN;
+  if (Number.isNaN(time)) {
+    throw new Error(`Cannot read time "${value}" — use Unix seconds, RFC3339 or a duration such as "10m"`);
+  }
+  return String(Math.floor(time / 1000));
+}
+
 export function registerContainerTools(server: McpServer, client: DockhandClient, readonly: boolean): void {
   server.registerTool(
     'list_containers',
@@ -100,8 +119,8 @@ export function registerContainerTools(server: McpServer, client: DockhandClient
         environmentId: environmentIdSchema,
         containerId: z.string(),
         tail: z.number().int().positive().optional().describe('Number of lines from the end of the logs. Defaults to 100.'),
-        since: z.string().optional().describe('Only return logs since this timestamp (Unix seconds or RFC3339)'),
-        until: z.string().optional().describe('Only return logs before this timestamp (Unix seconds or RFC3339)')
+        since: z.string().optional().describe('Only return logs since this time: Unix seconds, RFC3339, or a duration ago such as "10m" or "1h30m"'),
+        until: z.string().optional().describe('Only return logs before this time, in the same formats as since')
       })
     },
     async ({ environmentId, containerId, tail, since, until }) => {
@@ -109,8 +128,8 @@ export function registerContainerTools(server: McpServer, client: DockhandClient
         const result = await client.get(`/api/containers/${encodeURIComponent(containerId)}/logs`, {
           env: environmentId,
           tail,
-          since,
-          until
+          since: toUnixSeconds(since),
+          until: toUnixSeconds(until)
         });
         return toTextResult(result);
       } catch (error) {

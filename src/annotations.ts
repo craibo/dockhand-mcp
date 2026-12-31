@@ -14,13 +14,7 @@ const ADDITIVE = new Set([
   'check_container_updates',
   'scan_all_vulnerabilities',
   'toggle_schedule',
-  'cancel_image_pull',
-  'cancel_stack_deploy',
-  'cancel_stack_down',
-  'cancel_stack_lifecycle',
-  'cancel_container_update_check',
   'cancel_backup_run',
-  'cancel_git_deploy',
   'cancel_vulnerability_scan'
 ]);
 

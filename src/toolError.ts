@@ -99,12 +99,27 @@ export function toErrorResult(error: unknown): McpToolResult {
   return { content: [{ type: 'text', text: capText(text) }], isError: true };
 }
 
+// Dockhand often reports a failed operation as a successful response: `success: false`,
+// `status: "error"`, an `error` message, or a failure count. Jobs nest it under `result`.
+function reportsFailure(data: unknown): boolean {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return false;
+  const { success, status, error, summary, result } = data as Record<string, unknown>;
+  return (
+    success === false ||
+    status === 'error' ||
+    (typeof error === 'string' && error !== '') ||
+    Number((summary as { failed?: unknown } | undefined)?.failed) > 0 ||
+    reportsFailure(result)
+  );
+}
+
 /** `full` is for file contents, which must never be cut: they get edited and written back. */
 export function toTextResult(data: unknown, { full = false } = {}): McpToolResult {
   const redacted = redactSecrets(data);
   const text = JSON.stringify(redacted, null, 2);
   const fits = full || text.length <= MAX_RESULT_CHARS;
-  return { content: [{ type: 'text', text: fits ? text : (capList(redacted) ?? capText(text)) }] };
+  const content = [{ type: 'text' as const, text: fits ? text : (capList(redacted) ?? capText(text)) }];
+  return reportsFailure(data) ? { content, isError: true } : { content };
 }
 
 export function toLogResult(log: string): McpToolResult {

@@ -55,11 +55,11 @@ describe('registerImageTools', () => {
     expect(hasTool(server, 'list_images')).toBe(true);
   });
 
-  it('registers status and cancel tools for pull_image', () => {
+  it('registers a status tool and no cancel tool for pull_image', () => {
     const server = new McpServer({ name: 'test', version: '0.0.0' });
     registerImageTools(server, makeClient(), false);
     expect(hasTool(server, 'get_image_pull_status')).toBe(true);
-    expect(hasTool(server, 'cancel_image_pull')).toBe(true);
+    expect(hasTool(server, 'cancel_image_pull')).toBe(false);
   });
 
   it('get_image_pull_status calls client.get on the jobs endpoint', async () => {

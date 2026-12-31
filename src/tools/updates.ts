@@ -4,7 +4,7 @@ import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
 import { toErrorResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
-import { registerJobStatusTool, registerJobCancelTool } from '../jobStatus.js';
+import { registerJobStatusTool } from '../jobStatus.js';
 
 interface ContainerInspect {
   Config: { Image: string };
@@ -44,7 +44,7 @@ export function registerUpdateTools(server: McpServer, client: DockhandClient, r
     'check_container_updates',
     {
       description:
-        'Check every container in an environment for a newer image. Returns immediately with a jobId — call get_container_update_check_status with that jobId, then list_pending_updates for the results. Use cancel_container_update_check to abort.',
+        'Check every container in an environment for a newer image. Returns immediately with a jobId — call get_container_update_check_status with that jobId, then list_pending_updates for the results.',
       inputSchema: z.object({ environmentId: environmentIdSchema })
     },
     async ({ environmentId }) => {
@@ -55,12 +55,6 @@ export function registerUpdateTools(server: McpServer, client: DockhandClient, r
         return toErrorResult(error);
       }
     }
-  );
-  registerJobCancelTool(
-    server,
-    client,
-    'cancel_container_update_check',
-    'Cancel a running update check started by check_container_updates.'
   );
 
   server.registerTool(

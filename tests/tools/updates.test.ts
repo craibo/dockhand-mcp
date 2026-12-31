@@ -38,15 +38,14 @@ describe('registerUpdateTools', () => {
     expect(result.content[0].text).toContain('job-9');
   });
 
-  it('get_container_update_check_status and cancel hit the jobs endpoint', async () => {
+  it('get_container_update_check_status hits the jobs endpoint', async () => {
     const client = makeClient({ get: vi.fn().mockResolvedValue({}), del: vi.fn().mockResolvedValue({}) });
     const server = new McpServer({ name: 'test', version: '0.0.0' });
     registerUpdateTools(server, client, false);
 
     await callTool(server, 'get_container_update_check_status', { jobId: 'job-9' });
     expect(client.get).toHaveBeenCalledWith('/api/jobs/job-9');
-    await callTool(server, 'cancel_container_update_check', { jobId: 'job-9' });
-    expect(client.del).toHaveBeenCalledWith('/api/jobs/job-9');
+    expect(hasTool(server, 'cancel_container_update_check')).toBe(false);
   });
 
   it('update_container posts options and encodes the container id', async () => {

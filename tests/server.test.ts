@@ -55,7 +55,6 @@ describe('buildServer — core v1 tools', () => {
         'list_images',
         'pull_image',
         'get_image_pull_status',
-        'cancel_image_pull',
         'remove_image',
         'list_volumes',
         'remove_volume',
@@ -64,27 +63,23 @@ describe('buildServer — core v1 tools', () => {
         'list_pending_updates',
         'check_container_updates',
         'get_container_update_check_status',
-        'cancel_container_update_check',
         'update_container',
         'batch_update_containers',
         'deploy_stack',
         'get_stack_deploy_status',
-        'cancel_stack_deploy',
         'down_stack',
         'get_stack_down_status',
-        'cancel_stack_down',
         'start_stack',
         'stop_stack',
         'restart_stack',
         'get_stack_lifecycle_status',
-        'cancel_stack_lifecycle',
         'get_stack_env',
         'set_stack_secret',
         'get_stack_env_file',
         'set_stack_env_file'
       ])
     );
-    expect(names).toHaveLength(52);
+    expect(names).toHaveLength(47);
   });
 
   it('omits mutating tools when readonly=true', () => {
@@ -131,7 +126,6 @@ const newDomainTools = [
   'list_git_stacks',
   'deploy_git_stack',
   'get_git_deploy_status',
-  'cancel_git_deploy',
   'list_schedules',
   'run_schedule',
   'exec_container'
@@ -232,5 +226,21 @@ describe('buildServer — tool annotations', () => {
 
   it.each(['start_container', 'pull_image', 'check_container_updates'])('marks %s as not destructive', (name) => {
     expect(annotationsOf(buildServer(makeClient(), everything), name).destructiveHint).toBe(false);
+  });
+});
+
+describe('buildServer — cancel tools', () => {
+  // Dockhand accepts a cancel for any job but only the vulnerability scan acts on it.
+  it('offers cancel only where it actually stops something', () => {
+    const server = buildServer(makeClient(), {
+      ...baseConfig,
+      enableBackups: true,
+      enableVulnerabilities: true,
+      enableGit: true
+    });
+    expect(toolNames(server).filter((name) => name.startsWith('cancel_')).sort()).toEqual([
+      'cancel_backup_run',
+      'cancel_vulnerability_scan'
+    ]);
   });
 });
