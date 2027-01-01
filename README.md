@@ -72,6 +72,8 @@ claude mcp add dockhand-mcp --transport http https://dockhand-mcp.example.com/mc
 
 ## Tools
 
+Secrets are masked in results as `[REDACTED]`: every container `Env` value, and elsewhere values whose setting or flag name looks secret, passwords in URLs, `Authorization` headers and private keys. This covers commands, labels, `.env` and compose files, and logs. It goes by name and shape, so a secret stored under an unrelated name is still shown. `set_stack_env_file` and `set_stack_secret` restore a masked value that is written back unchanged.
+
 Every tool is annotated as read-only, additive or destructive. Results over 100,000 characters are trimmed: lists are cut at whole entries with a count of what is missing, other text has the middle cut out (compose and `.env` file contents are never cut). `list_containers` includes only the compose project and service labels. A failure that Dockhand reports inside a successful response is marked as an error, as is an unreachable environment. Only vulnerability scans and backups can be cancelled. Reads from Dockhand time out after 60 seconds and writes after 15 minutes.
 
 Every tool except `list_environments`, `list_users`, `get_user`, `list_roles`, `list_registries`, and `list_schedules` requires an `environmentId` (or an id scoped to a specific stored resource) — call `list_environments` first to discover valid environment IDs.
@@ -119,7 +121,7 @@ Mutating tools are also disabled whenever `DOCKHAND_MCP_READONLY=true`, regardle
 | `restart_stack` | Mutating | Restart a Compose stack, optionally with `mode` `restart` (default), `ordered` or `recreate`. Returns a jobId — poll with `get_stack_lifecycle_status`. |
 | `get_stack_lifecycle_status` | Read-only | Check the status of a stack start, stop or restart. |
 | `set_stack_secret` | Mutating | Add, change or remove stored variables for a stack. Variables not passed are kept. Pass value `"***"` to keep an existing secret unchanged. |
-| `get_stack_compose` | Read-only | Get a stack's compose file. Shown as written, including any secret typed into it. |
+| `get_stack_compose` | Read-only | Get a stack's compose file. Values that look like secrets are masked. |
 | `validate_stack_compose` | Read-only | Lint the current or a proposed compose file before deploying. |
 | `list_stack_deploys` | Read-only | List recorded deploy runs for a stack. |
 | `get_stack_deploy_log` | Read-only | Get the log of one deploy run. |
