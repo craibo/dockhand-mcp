@@ -166,3 +166,78 @@ describe('maskText on large output', () => {
     }
   );
 });
+
+describe('short password flags of known tools', () => {
+  it.each([
+    'redis-cli -a hunter2pw ping',
+    'valkey-cli -h cache --pass hunter2pw ping',
+    'mysqladmin ping -uroot -phunter2pw',
+    'sshpass -p hunter2pw ssh host',
+    'mongosh -u admin -p hunter2pw'
+  ])('masks %s', (command) => {
+    expect(maskText(command)).not.toContain('hunter2pw');
+    expect(maskText(command)).toContain(M);
+  });
+
+  it('masks them in an argument list', () => {
+    const test = ['CMD', 'redis-cli', '-a', 'hunter2pw', 'ping'];
+    expect(redactSecrets({ Test: test })).toEqual({ Test: ['CMD', 'redis-cli', '-a', M, 'ping'] });
+  });
+
+  it.each(['psql -p 5432', 'docker run -p 80:80 nginx', 'ls -a /data', 'mysql -P 3306'])('leaves %s alone', (command) => {
+    expect(maskText(command)).toBe(command);
+  });
+});
+
+describe('copies of a known secret', () => {
+  it('masks a value wherever else it appears in the same response', () => {
+    const result = redactSecrets({
+      Healthcheck: { Test: ['CMD', 'check', 'hunter2pw'] },
+      Args: ['--requirepass', 'hunter2pw'],
+      Log: 'auth as hunter2pw ok'
+    });
+    expect(JSON.stringify(result)).not.toContain('hunter2pw');
+  });
+
+  it('learns secrets from env entries with secret names, but not ordinary ones', () => {
+    const result = redactSecrets({
+      Env: ['DB_PASSWORD=hunter2pw', 'TZ=Australia/Sydney'],
+      Cmd: ['connect', 'hunter2pw', 'Australia/Sydney']
+    });
+    expect(result).toMatchObject({ Cmd: ['connect', M, 'Australia/Sydney'] });
+  });
+
+  it('does not blank out short values everywhere', () => {
+    expect(redactSecrets({ password: 'db', image: 'db:latest' })).toEqual({ password: M, image: 'db:latest' });
+  });
+
+  it('leaves a network sandbox path alone', () => {
+    const data = { SandboxKey: '/var/run/docker/netns/abc' };
+    expect(redactSecrets(data)).toEqual(data);
+  });
+});
+
+describe('tool flag patterns on large output', () => {
+  it.each(['redis-cli ', 'mysql x ', 'sshpass -x '])('stays fast on a long run of %j', (unit) => {
+    const started = Date.now();
+    maskText(unit.repeat(200_000 / unit.length));
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe('inline lists in compose files', () => {
+  const line = '      test: ["CMD", "redis-cli", "-a", "hunter2pw", "ping"]';
+
+  it('masks a password inside one', () => {
+    expect(maskFile(line)).toBe(`      test: ["CMD", "redis-cli", "-a", "${M}", "ping"]`);
+  });
+
+  it('restores it on write', () => {
+    expect(restoreFile(maskFile(line), line)).toBe(line);
+  });
+
+  it('leaves a list without secrets exactly as written', () => {
+    const plain = '    test: [ "CMD",  "true" ]';
+    expect(maskFile(plain)).toBe(plain);
+  });
+});
