@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { DockhandClient } from '../dockhandClient.js';
+import { PLACEHOLDER, restoreFile } from '../redact.js';
 import { toErrorResult, toLogResult, toTextResult } from '../toolError.js';
 import { environmentIdSchema } from '../types.js';
 import { registerJobStatusTool } from '../jobStatus.js';
@@ -59,7 +60,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'get_stack_env_file',
     {
-      description: 'Get the raw .env file content for a stack, as-is (comments and formatting preserved). Only contains non-secret variables — secrets live separately, see get_stack_env.',
+      description: 'Get the raw .env file content for a stack, as-is (comments and formatting preserved). Values that look like secrets show as "[REDACTED]"; set_stack_env_file restores them if the line is left unchanged.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string()
@@ -79,7 +80,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
     'get_stack_compose',
     {
       description:
-        'Get the compose file of a stack and its resolved paths. Returned as written, so any secret typed directly into the file is visible.',
+        'Get the compose file of a stack and its resolved paths. Values that look like secrets show as "[REDACTED]". A secret under an unrelated name is not caught.',
       inputSchema: z.object({ environmentId: environmentIdSchema, stackName: z.string() })
     },
     async ({ environmentId, stackName }) => {
@@ -315,11 +316,16 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
         for (const change of variables) {
           const existing = merged.get(change.key);
           const isSecret = change.isSecret ?? existing?.isSecret ?? false;
+          // A masked value read from get_stack_env means "unchanged": send back what is stored.
+          const value = change.value === PLACEHOLDER ? existing?.value : change.value;
+          if (value === undefined) {
+            throw new Error(`Cannot keep the value of "${change.key}": there is no existing variable with that name`);
+          }
           // "***" only means "unchanged" for a stored secret; anything else would save it literally.
-          if (change.value === '***' && !(isSecret && existing?.isSecret)) {
+          if (value === '***' && !(isSecret && existing?.isSecret)) {
             throw new Error(`Cannot keep the value of "${change.key}": there is no existing secret with that name`);
           }
-          merged.set(change.key, { key: change.key, value: change.value, isSecret });
+          merged.set(change.key, { key: change.key, value, isSecret });
         }
         for (const key of remove) {
           merged.delete(key);
@@ -336,7 +342,7 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
   server.registerTool(
     'set_stack_env_file',
     {
-      description: 'Overwrite the raw .env file content for a stack. Replaces the entire file — pass the full desired content, not a partial update. Passing empty content deletes the file. Never pass a masked "***" placeholder value here, as it would corrupt secret values.',
+      description: 'Overwrite the raw .env file content for a stack. Replaces the entire file — pass the full desired content, not a partial update. Passing empty content deletes the file. Secrets read through get_stack_env_file show as "[REDACTED]": leave those lines exactly as they are to keep their current values. Never write "***" here.',
       inputSchema: z.object({
         environmentId: environmentIdSchema,
         stackName: z.string(),
@@ -345,11 +351,13 @@ export function registerStackTools(server: McpServer, client: DockhandClient, re
     },
     async ({ environmentId, stackName, content }) => {
       try {
-        const result = await client.put(
-          `/api/stacks/${encodeURIComponent(stackName)}/env/raw`,
-          { content },
-          { env: environmentId }
-        );
+        const path = `/api/stacks/${encodeURIComponent(stackName)}/env/raw`;
+        let saved = content;
+        if (content.includes(PLACEHOLDER)) {
+          const current = await client.get<{ content: string }>(path, { env: environmentId });
+          saved = restoreFile(content, current.content);
+        }
+        const result = await client.put(path, { content: saved }, { env: environmentId });
         return toTextResult(result);
       } catch (error) {
         return toErrorResult(error);

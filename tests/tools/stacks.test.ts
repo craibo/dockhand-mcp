@@ -286,3 +286,40 @@ describe('stack compose and deploy history tools', () => {
     expect(result.content[0].text).toBe('line 1\nline 2\n');
   });
 });
+
+describe('writing back masked values', () => {
+  function setup(overrides: Partial<DockhandClient>) {
+    const client = makeClient({ put: vi.fn().mockResolvedValue({ success: true }), ...overrides });
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerStackTools(server, client, false);
+    return { client, server };
+  }
+  const args = { environmentId: 5, stackName: 'web' };
+
+  it('set_stack_env_file restores the masked values before saving', async () => {
+    const { client, server } = setup({ get: vi.fn().mockResolvedValue({ content: 'DB_PASSWORD=hunter2\n' }) });
+    await callTool(server, 'set_stack_env_file', { ...args, content: 'DB_PASSWORD=[REDACTED]\nTZ=UTC\n' });
+    expect(client.put).toHaveBeenCalledWith(
+      '/api/stacks/web/env/raw',
+      { content: 'DB_PASSWORD=hunter2\nTZ=UTC\n' },
+      { env: 5 }
+    );
+  });
+
+  it('set_stack_secret keeps the stored value behind a placeholder', async () => {
+    const stored = { key: 'DB_PASSWORD', value: 'hunter2', isSecret: false };
+    const { client, server } = setup({ get: vi.fn().mockResolvedValue({ variables: [stored] }) });
+    await callTool(server, 'set_stack_secret', { ...args, variables: [{ key: 'DB_PASSWORD', value: '[REDACTED]' }] });
+    expect(client.put).toHaveBeenCalledWith('/api/stacks/web/env', { variables: [stored] }, { env: 5 });
+  });
+
+  it('set_stack_secret refuses a placeholder for a variable that does not exist', async () => {
+    const { client, server } = setup({ get: vi.fn().mockResolvedValue({ variables: [] }) });
+    const result = await callTool(server, 'set_stack_secret', {
+      ...args,
+      variables: [{ key: 'NEW', value: '[REDACTED]' }]
+    });
+    expect(result.isError).toBe(true);
+    expect(client.put).not.toHaveBeenCalled();
+  });
+});
